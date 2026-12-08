@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>HEXABOT 3D — Perjalanan Sebuah Bot</title>
+<meta name="theme-color" content="#0b0b26">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&family=Nunito:wght@600;700;800&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<canvas id="world" aria-hidden="true"></canvas>
+
+<div id="hud">
+  <img id="brand" src="hexa-logo.webp" alt="HEXA">
+  <span class="lvname" id="lvname">INTRO</span>
+  <div id="bar"><i></i></div>
+  <div class="r"><span id="score">SKOR 000000</span><button id="auto" aria-pressed="false">▶ AUTO</button><button id="snd" aria-label="Musik">♪ OFF</button></div>
+</div>
+
+<main id="panels"></main>
+<nav id="timeline" aria-label="Lompat ke tahun"></nav>
+<div id="hint"><b>$ scroll</b> untuk jalan ↓<small>geser layar · tombol panah · klik tahun di bawah</small></div>
+
+<div id="go" role="dialog" aria-label="Game over">
+  <h1>GAME OVER</h1>
+  <p>2020. Pandemi COVID-19 melanda. Dunia seakan berhenti.</p>
+  <div class="cnt" id="gocnt">9</div>
+  <button class="btn gold" id="cont">CONTINUE?</button>
+</div>
+<div id="toast" aria-live="polite"></div>
+<div id="fin">TERIMA KASIH,<br>PLAYER 2<small>GAME SAVED · SAMPAI JUMPA DI QUEST BERIKUTNYA</small></div>
+<div id="loader"><img src="hexa-logo.webp" alt="HEXA"><div class="t">HEXABOT 3D</div><div class="t sm" id="lt">MEMUAT DUNIA…</div></div>
+
+<script src="hexabot-model.js"></script>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"}}</script>
+<script src="content.js"></script>
+<!-- app.js sengaja bukan module agar halaman tetap jalan saat dibuka langsung (file://) -->
+<script src="app.js"></script>
+</body>
+</html>

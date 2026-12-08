@@ -1,4 +1,5 @@
-"""Karakter chibi HEXA dari "Robot Hexa.obj": cat tekstur, rig, ekspor GLB + chibi-model.js.
+"""Karakter chibi HEXA: kepala dari "Robot Hexa.obj", badan/tangan/kaki dibuat ulang
+dari bentuk bulat sederhana; cat tekstur, rig, ekspor GLB + chibi-model.js.
 
 Jalankan:
   blender -b --factory-startup -P rig_chibi.py
@@ -88,12 +89,98 @@ low.select_set(True)
 dec = low.modifiers.new('dec', 'DECIMATE')
 dec.ratio = 0.09
 bpy.ops.object.modifier_apply(modifier=dec.name)
-bm = bmesh.new()
-bm.from_mesh(low.data)
-bmesh.ops.triangulate(bm, faces=bm.faces)
-bm.to_mesh(low.data)
-bm.free()
 me = low.data
+head_seg = [seg[tree.find_nearest(p.center)[2]] for p in me.polygons]
+
+# hanya kepala + headphone yang dipakai dari OBJ
+bm = bmesh.new()
+bm.from_mesh(me)
+bm.faces.ensure_lookup_table()
+tag = bm.faces.layers.int.new('seg')
+for f in bm.faces:
+    f[tag] = head_seg[f.index]
+bmesh.ops.delete(bm, geom=[f for f in bm.faces if f[tag] not in (HEAD, EAR)], context='FACES')
+
+# ---------- badan, tangan, kaki: bentuk bulat sederhana, saling terpisah ----------
+BODY, COLLAR, ARML, ARMR, HANDL, HANDR, LEGL, LEGR, SHOEL, SHOER = range(10, 20)
+SHOULDER, WRIST = np.array((0.128, 0.008, 0.405)), np.array((0.268, 0.004, 0.305))
+
+def add_grid(rings, kind):
+    """rings: daftar cincin titik; ujung pertama dan terakhir ditutup."""
+    vs = [[bm.verts.new(Vector(p)) for p in ring] for ring in rings]
+    n = len(vs[0])
+    made = []
+    for a, b in zip(vs, vs[1:]):
+        for k in range(n):
+            made.append(bm.faces.new((a[k], a[(k + 1) % n], b[(k + 1) % n], b[k])))
+    made.append(bm.faces.new(list(reversed(vs[0]))))
+    made.append(bm.faces.new(vs[-1]))
+    for f in made:
+        f[tag] = kind
+    bmesh.ops.recalc_face_normals(bm, faces=made)
+
+def smooth_profile(keys, steps):
+    keys = np.array(keys, float)
+    pts = np.concatenate([keys[:1], keys, keys[-1:]])
+    out = []
+    for i in range(1, len(pts) - 2):
+        p0, p1, p2, p3 = pts[i - 1:i + 3]
+        for t in np.linspace(0, 1, steps, endpoint=False):
+            out.append(0.5 * (2 * p1 + (p2 - p0) * t + (2 * p0 - 5 * p1 + 4 * p2 - p3) * t * t
+                              + (3 * p1 - p0 - 3 * p2 + p3) * t ** 3))
+    out.append(keys[-1])
+    return out
+
+def lathe(keys, cx, cy, kind, seg_n=72, steps=6):
+    a = np.linspace(0, math.tau, seg_n, endpoint=False)
+    add_grid([[(cx + rx * math.cos(t), cy + ry * math.sin(t), z) for t in a]
+              for z, rx, ry in smooth_profile(keys, steps)], kind)
+
+def ellipsoid(c, r, kind, floor=None, seg_n=48, rings=24):
+    out = []
+    for i in range(1, rings):
+        v = -math.pi / 2 + math.pi * i / rings
+        ring = []
+        for k in range(seg_n):
+            u = math.tau * k / seg_n
+            z = c[2] + r[2] * math.sin(v)
+            ring.append((c[0] + r[0] * math.cos(v) * math.cos(u), c[1] + r[1] * math.cos(v) * math.sin(u),
+                         z if floor is None else max(z, floor)))
+        out.append(ring)
+    add_grid(out, kind)
+
+def capsule(a, b, ra, rb, kind, seg_n=40, steps=24):
+    d = b - a
+    L = np.linalg.norm(d)
+    d /= L
+    u = np.cross(d, (0, 1, 0))
+    u /= np.linalg.norm(u)
+    w = np.cross(d, u)
+    prof = [(-ra * math.cos(t), ra * math.sin(t)) for t in np.linspace(0.12, math.pi / 2, 8)[:-1]]
+    prof += [(L * t, ra + (rb - ra) * t) for t in np.linspace(0, 1, steps)]
+    prof += [(L + rb * math.cos(t), rb * math.sin(t)) for t in np.linspace(math.pi / 2, 0.12, 8)[1:]]
+    ang = np.linspace(0, math.tau, seg_n, endpoint=False)
+    add_grid([[a + d * h + r * (math.cos(t) * u + math.sin(t) * w) for t in ang] for h, r in prof], kind)
+
+lathe([(0.150, 0.030, 0.030), (0.158, 0.095, 0.078), (0.180, 0.140, 0.106), (0.215, 0.164, 0.122),
+       (0.262, 0.166, 0.124), (0.320, 0.152, 0.117), (0.385, 0.142, 0.110), (0.432, 0.126, 0.098),
+       (0.462, 0.095, 0.078), (0.482, 0.060, 0.052)], 0, 0.008, BODY, 96)
+lathe([(0.447, 0.080, 0.068), (0.452, 0.108, 0.090), (0.468, 0.112, 0.094), (0.486, 0.100, 0.084),
+       (0.500, 0.070, 0.060)], 0, 0.008, COLLAR)
+for k, arm_id, hand_id, leg_id, shoe_id in ((1, ARML, HANDL, LEGL, SHOEL), (-1, ARMR, HANDR, LEGR, SHOER)):
+    m = np.array((k, 1, 1))
+    a, b = SHOULDER * m, WRIST * m
+    d = (b - a) / np.linalg.norm(b - a)
+    capsule(a, b, 0.054, 0.047, arm_id)
+    ellipsoid(b + d * 0.040, (0.060, 0.056, 0.060), hand_id)
+    ellipsoid(b + d * 0.026 + np.array((-0.026 * k, -0.018, 0.030)), (0.024, 0.024, 0.027), hand_id)
+    lathe([(0.062, 0.058, 0.060), (0.085, 0.062, 0.066), (0.130, 0.068, 0.074), (0.185, 0.074, 0.082),
+           (0.222, 0.060, 0.068)], 0.087 * k, 0.008, leg_id, 56)
+    ellipsoid((0.099 * k, -0.014, 0.040), (0.078, 0.100, 0.052), shoe_id, floor=0.0)
+
+bmesh.ops.triangulate(bm, faces=bm.faces)
+bm.to_mesh(me)
+bm.free()
 for a in list(me.uv_layers):
     me.uv_layers.remove(a)
 bpy.ops.object.mode_set(mode='EDIT')
@@ -105,7 +192,7 @@ nf, nv = len(me.polygons), len(me.vertices)
 co = np.array([v.co for v in me.vertices], np.float64)
 tris = np.array([p.vertices for p in me.polygons], np.int64)
 uvs = np.array([d.uv for d in me.uv_layers.active.data], np.float64).reshape(nf, 3, 2)
-fseg = np.array([seg[tree.find_nearest(p.center)[2]] for p in me.polygons], np.int64)
+fseg = np.array([d.value for d in me.attributes['seg'].data], np.int64)
 
 # =========================================================
 # FUNGSI CAT: posisi 3D -> warna (palet dari panduan karakter)
@@ -143,24 +230,21 @@ VISOR = P(face_pt, [(200,545),(260,510),(350,485),(450,478),(540,488),(600,520),
 HEXTOP = P(face_pt, [(800,180),(941,254),(941,405),(800,481),(657,405),(657,254)])
 WINDOWS = [P(face_pt, w) for w in ([(800,232),(881,271),(800,313),(717,271)], [(702,316),(777,351),(777,406),(702,371)],
                                    [(897,316),(897,371),(821,406),(821,351)])]
-CHEST = P(body_pt, [(800,516),(952,596),(952,784),(800,867),(648,784),(648,596)])
-CHEST_IN = P(body_pt, [(800,573),(897,624),(897,750),(800,805),(703,750),(703,624)])
-BARS = [P(body_pt, [(716,a),(884,a),(884,a+30),(716,a+30)]) for a in (628, 674, 720)]
-CROSS = P(body_pt, [(722,916),(800,974),(877,916),(912,953),(843,1025),(914,1105),(878,1142),(800,1079),(722,1142),(684,1105),(757,1025),(686,953)])
-ARM_EDGE_Y = [body_pt(0, y)[1] for y in (330, 450, 600, 700, 800, 950, 1150, 1400)]
-ARM_EDGE_X = [body_pt(x, 0)[0] for x in (362, 345, 318, 315, 295, 285, 265, 260)]
+def hexagon(cz, r):
+    return [(r * math.cos(math.radians(90 + 60 * i)), cz + r * math.sin(math.radians(90 + 60 * i))) for i in range(6)]
+
+def box(cz, hw, hh, ang=0.0):
+    c, s = math.cos(ang), math.sin(ang)
+    return [(c * x - s * z, cz + s * x + c * z) for x, z in ((-hw, -hh), (hw, -hh), (hw, hh), (-hw, hh))]
+
+# logo dada dan gesper, dalam koordinat (x, z) tampak depan
+CHEST, CHEST_IN = hexagon(0.372, 0.074), hexagon(0.372, 0.054)
+BARS = [box(0.372 + d, 0.030, 0.0065) for d in (0.024, 0.0, -0.024)]
+CROSS = [box(0.245, 0.047, 0.0135, a) for a in (math.radians(40), math.radians(-40))]
 EAR_C = (0.018, 0.672)
 
 def to_px(p):
     return 700 + (p[:, 0] - CX) * PPU, 900 - (p[:, 2] - CZ) * PPU
-
-def is_arm(p, s):
-    """True untuk bagian lengan (termasuk bahu) pada segmen bawah."""
-    px, py = to_px(p)
-    mirrored = 700 - np.abs(px - 700)
-    edge = np.interp(py, ARM_EDGE_Y, ARM_EDGE_X)
-    upper = (s == LOWER) & (mirrored < edge) & (p[:, 2] > 0.2) & (p[:, 2] < 0.5) & (np.abs(p[:, 1]) < 0.085)
-    return upper | (s == FORE)
 
 def paint(p, s):
     n = len(p)
@@ -185,25 +269,19 @@ def paint(p, s):
     antenna = (np.hypot(y - EAR_C[0] - t * ay, z - EAR_C[1] - t * az) < 0.028) & (z > 0.69) & (np.abs(x) > 0.265)
     put(side & (r > 0.047) & (r < 0.092) & ~antenna, GREY)
 
-    arm = is_arm(p, s)
-    body = (s == LOWER) & ~arm
-    # leher
-    put(body & (z > 0.478) & (np.hypot(x, y - 0.01) < 0.105), BLACK)
-    # sabuk
-    zb = lambda yy: CZ - (body_pt(0, yy)[1] - 900) / PPU
-    put(body & (z < zb(948)) & (z > zb(1100)), BLACK)
-    # logo dada
-    chest = body & (y < -0.07)
-    put(chest & inside(px, py, CHEST), BLACK)
-    put(chest & inside(px, py, CHEST_IN), RED)
-    for b in BARS:
-        put(chest & inside(px, py, b), WHITE)
-    put(chest & inside(px, py, CROSS), WHITE)
-    # lengan: strip putih dan sarung tangan
-    put(arm & (py > 1188) & (py < 1218), WHITE)
-    put(arm & (py > 1315), BLACK)
-    # sepatu
-    put((s == LOWER) & ~arm & (z < 0.074), BLACK)
+    put(s == COLLAR, BLACK)
+    body = s == BODY
+    put(body & (z > 0.238) & (z < 0.282), BLACK)                       # sabuk
+    chest = body & (y < 0)
+    put(chest & inside(x, z, CHEST), BLACK)
+    put(chest & inside(x, z, CHEST_IN), RED)
+    for b in BARS + CROSS:
+        put(chest & inside(x, z, b), WHITE)
+    d = WRIST - SHOULDER                                               # strip putih di lengan
+    for kind, k in ((ARML, 1), (ARMR, -1)):
+        t = ((p - SHOULDER * (k, 1, 1)) @ (d * (k, 1, 1))) / (d @ d)
+        put((s == kind) & (t > 0.66) & (t < 0.86), WHITE)
+    put(np.isin(s, (HANDL, HANDR, SHOEL, SHOER)), BLACK)
     return col, glow
 
 # ---------- raster tekstur ----------
@@ -280,46 +358,40 @@ PARENT = {'torso': 'hips', 'head': 'torso', 'eyes': 'head'}
 EYE_Z = CZ - (face_pt(0, 793)[1] - 900) / PPU
 PIVOT = {'hips': (0, 0.01, 0.22), 'torso': (0, 0.01, 0.245), 'head': (0, 0.01, 0.495), 'eyes': (0, -0.19, EYE_Z)}
 for s, k in (('L', 1), ('R', -1)):
-    PIVOT.update({'arm' + s: (0.155 * k, 0.005, 0.425), 'forearm' + s: (0.2 * k, 0.005, 0.335), 'hand' + s: (0.222 * k, 0.005, 0.255),
-                  'thigh' + s: (0.085 * k, 0.005, 0.205), 'shin' + s: (0.092 * k, 0.005, 0.135), 'foot' + s: (0.095 * k, 0.005, 0.058)})
+    m = np.array((k, 1, 1))
+    PIVOT.update({'arm' + s: tuple(SHOULDER * m), 'forearm' + s: tuple((SHOULDER + WRIST) / 2 * m), 'hand' + s: tuple(WRIST * m),
+                  'thigh' + s: (0.087 * k, 0.008, 0.2), 'shin' + s: (0.09 * k, 0.008, 0.132), 'foot' + s: (0.095 * k, 0.008, 0.065)})
     PARENT.update({'arm' + s: 'torso', 'forearm' + s: 'arm' + s, 'hand' + s: 'forearm' + s,
                    'thigh' + s: 'hips', 'shin' + s: 'thigh' + s, 'foot' + s: 'shin' + s})
 
-# segmen per vertex (kepala menang supaya tetap kaku)
+# bobot dihitung langsung per bagian
 vseg = np.zeros(nv, np.int64)
-for kind in (LOWER, FORE, HEAD, EAR):
-    vseg[tris[fseg == kind].ravel()] = kind
-
+vseg[tris.ravel()] = np.repeat(fseg, 3)
 x, y, z = co[:, 0], co[:, 1], co[:, 2]
-left = x > 0
-side = lambda n: np.where(left, ID[n + 'L'], ID[n + 'R'])
-joint = np.full(nv, ID['torso'])
-joint[z < 0.245] = ID['hips']
-arm = is_arm(co, vseg)
-joint = np.where(arm, side('arm'), joint)
-joint = np.where(arm & (z < 0.335), side('forearm'), joint)
-joint = np.where(arm & (z < 0.245), side('hand'), joint)
-leg = ~arm & (vseg == LOWER) & (z < 0.17)
-joint = np.where(leg, side('thigh'), joint)
-joint = np.where(leg & (z < 0.14), side('shin'), joint)
-joint = np.where(leg & (z < 0.058), side('foot'), joint)
-rigid = (vseg == HEAD) | (vseg == EAR)
-joint[rigid] = ID['head']
-# haluskan bobot di sambungan agar tidak robek saat bergerak
 W = np.zeros((nv, len(NAMES)), np.float32)
-W[np.arange(nv), joint] = 1
-edges = np.array([e.vertices for e in me.edges], np.int64)
-deg = np.bincount(edges.ravel(), minlength=nv).astype(np.float32)[:, None]
-locked = rigid
-for _ in range(5):
-    acc = np.zeros_like(W)
-    np.add.at(acc, edges[:, 0], W[edges[:, 1]])
-    np.add.at(acc, edges[:, 1], W[edges[:, 0]])
-    new = 0.5 * W + 0.5 * acc / np.maximum(deg, 1)
-    new[locked] = W[locked]
-    W = new
-top4 = np.argsort(W, 1)[:, :-4]
-np.put_along_axis(W, top4, 0, 1)
+
+def give(mask, name, w=1.0):
+    W[mask, ID[name]] = w[mask] if isinstance(w, np.ndarray) else w
+
+ramp = lambda v, a, b: np.clip((v - a) / (b - a), 0, 1)
+give((vseg == HEAD) | (vseg == EAR), 'head')
+give(vseg == COLLAR, 'torso')
+up = ramp(z, 0.215, 0.285)
+give(vseg == BODY, 'torso', up)
+give(vseg == BODY, 'hips', 1 - up)
+d = WRIST - SHOULDER
+for S, k, arm_id, hand_id, leg_id, shoe_id in (('L', 1, ARML, HANDL, LEGL, SHOEL), ('R', -1, ARMR, HANDR, LEGR, SHOER)):
+    t = ((co - SHOULDER * (k, 1, 1)) @ (d * (k, 1, 1))) / (d @ d)
+    low_arm = ramp(t, 0.35, 0.65)
+    give(vseg == arm_id, 'arm' + S, 1 - low_arm)
+    give(vseg == arm_id, 'forearm' + S, low_arm)
+    give(vseg == hand_id, 'hand' + S)
+    thigh = ramp(z, 0.11, 0.155)
+    foot = 1 - ramp(z, 0.062, 0.09)
+    give(vseg == leg_id, 'thigh' + S, thigh)
+    give(vseg == leg_id, 'foot' + S, foot)
+    give(vseg == leg_id, 'shin' + S, np.clip(1 - thigh - foot, 0, 1))
+    give(vseg == shoe_id, 'foot' + S)
 W /= W.sum(1, keepdims=True)
 
 # putar lengan menjadi pose T, sama seperti rig robot lama

@@ -486,7 +486,7 @@ const smoke = [];
    ========================================================= */
 const BOT_S = .62, SOLE = .1;
 const CHARS = [
-  { id: 'chibi', name: 'HEXA Mini', desc: 'Chibi, ramah, kepala besar', data: 'HEXA_CHIBI', eyeDX: .56, seatUp: .12 },
+  { id: 'chibi', name: 'HEXA Mini', desc: 'Chibi, ramah, kepala besar', data: 'HEXA_CHIBI', eyeDX: .56, seatUp: .12, armDown: .68 },
   { id: 'classic', name: 'HEXA Robo', desc: 'Robot mekanik mengkilap', data: 'HEXA_GLB', eyeDX: .3, seatUp: 0 },
 ];
 const loader = new GLTFLoader();
@@ -591,7 +591,10 @@ function applyPose(b, target, k) {
   for (const n of JOINTS) {
     const cur = b.pose[n] || (b.pose[n] = [...target[n]]);
     for (let i = 0; i < 3; i++) cur[i] += (target[n][i] - cur[i]) * k;
-    b.j[n].rotation.set(cur[0], cur[1], cur[2]);
+    let z = cur[2];               // armDown: batas turun lengan agar tidak menempel ke badan
+    const down = b.char.armDown;
+    if (down && n === 'armL') z = Math.max(z, -down); else if (down && n === 'armR') z = Math.min(z, down);
+    b.j[n].rotation.set(cur[0], cur[1], z);
   }
   b.pose.lift = lerp(b.pose.lift || 0, target.lift, k);
   b.inner.position.y = b.pose.lift;

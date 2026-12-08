@@ -39,7 +39,7 @@ button:focus-visible,a:focus-visible{outline:3px solid var(--cyan);outline-offse
 #bar{flex:1;height:14px;border:3px solid var(--ink);border-radius:99px;position:relative;background:rgba(255,255,255,.35);max-width:420px;overflow:hidden}
 #bar i{position:absolute;inset:0;background:linear-gradient(#ff6b6f,#e81018);transform-origin:0 50%;transform:scaleX(0)}
 #hud .r{margin-left:auto;display:flex;gap:12px;align-items:center}
-#snd,#auto{pointer-events:auto;cursor:pointer;background:rgba(22,18,31,.75);border:3px solid var(--ink);border-radius:12px;color:#fff;font:inherit;padding:6px 12px}
+#snd,#auto,#char{pointer-events:auto;cursor:pointer;background:rgba(22,18,31,.75);border:3px solid var(--ink);border-radius:12px;color:#fff;font:inherit;padding:6px 12px}
 #auto.on{background:linear-gradient(#ff4a50,#d40c14)}
 
 /* garis waktu */
@@ -56,6 +56,19 @@ button:focus-visible,a:focus-visible{outline:3px solid var(--cyan);outline-offse
 #go h1{font-family:'Fredoka',system-ui,sans-serif;font-weight:700;font-size:clamp(44px,8vw,96px);color:var(--red2);-webkit-text-stroke:3px var(--ink);text-shadow:0 6px 0 var(--ink)}
 #go p{font-size:20px;font-weight:700;text-align:center;max-width:520px;padding:0 20px}
 #go .cnt{font-family:'Fredoka',system-ui,sans-serif;font-weight:700;font-size:48px;color:var(--gold)}
+/* pilih karakter */
+#select{position:fixed;inset:0;z-index:10;display:flex;flex-direction:column;align-items:center;justify-content:safe center;gap:10px;overflow:auto;padding:16px;background:rgba(11,11,38,.82);-webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px);visibility:hidden;opacity:0;transition:opacity .35s,visibility .35s}
+#select.on{visibility:visible;opacity:1}
+#select h2{font:700 clamp(26px,4vw,44px) 'Fredoka',system-ui,sans-serif;color:var(--gold);text-shadow:0 4px 0 var(--ink)}
+#select p{font-weight:700;color:#e9e6ff;text-align:center}
+#cards{display:flex;gap:18px;justify-content:center;margin-top:8px;width:100%}
+.card{flex:0 1 300px;min-width:0;display:flex;flex-direction:column;align-items:center;gap:4px;padding:10px 10px 14px;cursor:pointer;color:#fff;font-family:inherit;background:linear-gradient(#2c2c6e,#1a1a48);border:3px solid var(--ink);border-radius:22px;box-shadow:0 6px 0 var(--ink);transition:transform .2s,box-shadow .2s,border-color .2s}
+.card:hover{transform:translateY(-3px)}
+.card[aria-pressed="true"]{border-color:var(--gold);box-shadow:0 6px 0 var(--ink),0 0 28px rgba(255,210,63,.55)}
+.card canvas{width:100%;height:auto;max-height:46vh;object-fit:contain}
+.card b{font:700 20px 'Fredoka',system-ui,sans-serif}
+.card span{font-size:13px;font-weight:700;color:#c4c0ee}
+
 #toast{position:fixed;left:50%;top:76px;z-index:7;transform:translate(-50%,-14px) scale(.8);opacity:0;pointer-events:none;white-space:nowrap;font:700 clamp(17px,2.2vw,26px) 'Fredoka',system-ui,sans-serif;color:#fff;background:linear-gradient(#ff4a50,#d40c14);padding:10px 26px;border:3px solid var(--ink);border-radius:99px;box-shadow:0 5px 0 var(--ink);transition:opacity .3s,transform .4s cubic-bezier(.3,1.7,.5,1)}
 #toast.on{opacity:1;transform:translate(-50%,0)}
 #fin{position:fixed;right:4vw;top:12%;z-index:5;pointer-events:none;text-align:right;visibility:hidden;opacity:0;font:700 clamp(26px,3.6vw,52px)/1.1 'Fredoka',system-ui,sans-serif;color:var(--gold);-webkit-text-stroke:1.5px var(--ink);text-shadow:0 5px 0 var(--ink);transition:opacity .6s,visibility .6s}
@@ -71,10 +84,13 @@ button:focus-visible,a:focus-visible{outline:3px solid var(--cyan);outline-offse
   .panel{left:10px;right:10px;width:auto;top:auto;bottom:66px;max-height:40vh;padding:16px;transform:translateY(24px)}
   .panel.act{transform:none}
   .stat{padding:8px}.stat b{font-size:19px}
-  #hud{gap:8px;padding:10px;font-size:12px}
+  #hud{gap:6px;padding:10px;font-size:12px}
+  #snd,#auto,#char{padding:6px 9px}
+  #cards{gap:10px}
+  .card b{font-size:16px}.card span{font-size:11px}
   #score,#bar,#hud .lvname{display:none}
   #hint{right:12px;bottom:auto;top:62px}
   #fin{left:0;right:0;text-align:center;top:60px;font-size:21px}
   #fin small{display:none}
 }
-@media (prefers-reduced-motion:reduce){.panel,#toast,#go,#fin,#loader{transition:none}}
+@media (prefers-reduced-motion:reduce){.panel,.card,#select,#toast,#go,#fin,#loader{transition:none}}

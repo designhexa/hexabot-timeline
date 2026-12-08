@@ -1,11 +1,12 @@
 (async () => {
 'use strict';
 const $ = s => document.querySelector(s);
-let THREE, GLTFLoader, RoomEnvironment;
+let THREE, GLTFLoader, RoomEnvironment, SkeletonUtils;
 try {
   THREE = await import('three');
   ({ GLTFLoader } = await import('three/addons/loaders/GLTFLoader.js'));
   ({ RoomEnvironment } = await import('three/addons/environments/RoomEnvironment.js'));
+  SkeletonUtils = await import('three/addons/utils/SkeletonUtils.js');
   await Promise.race([
     Promise.all(['700 40px Fredoka', '600 40px Fredoka'].map(f => document.fonts.load(f))),
     new Promise(r => setTimeout(r, 2500)),
@@ -484,30 +485,67 @@ const smoke = [];
    ROBOT
    ========================================================= */
 const BOT_S = .62, SOLE = .1;
+const CHARS = [
+  { id: 'chibi', name: 'HEXA Mini', desc: 'Chibi, ramah, kepala besar', data: 'HEXA_CHIBI', eyeDX: .56, seatUp: .12 },
+  { id: 'classic', name: 'HEXA Robo', desc: 'Robot mekanik mengkilap', data: 'HEXA_GLB', eyeDX: .3, seatUp: 0 },
+];
 const loader = new GLTFLoader();
-let gltf;
-try {
-  const bytes = Uint8Array.from(atob(window.HEXA_GLB), c => c.charCodeAt(0));
-  gltf = await loader.parseAsync(bytes.buffer, '');
-} catch (e) { $('#lt').textContent = 'Model robot gagal dimuat (hexabot-model.js).'; throw e; }
+for (const c of CHARS) {
+  try {
+    const bytes = Uint8Array.from(atob(window[c.data]), x => x.charCodeAt(0));
+    c.gltf = await loader.parseAsync(bytes.buffer, '');
+  } catch (e) { $('#lt').textContent = `Model ${c.name} gagal dimuat.`; throw e; }
+}
 
-function makeBot(model, paint) {
-  const root = grp(scene), flip = grp(root), inner = grp(flip);
+/* tekstur chibi: ganti merah menjadi biru untuk Player 2 */
+function blueSkin(map) {
+  const img = map.image, c = document.createElement('canvas'); c.width = img.width; c.height = img.height;
+  const x = c.getContext('2d'); x.drawImage(img, 0, 0);
+  const d = x.getImageData(0, 0, c.width, c.height), p = d.data;
+  for (let i = 0; i < p.length; i += 4) {
+    const r = p[i], g = p[i + 1], b = p[i + 2];
+    if (r > 60 && r > g * 1.5 && r > b * 1.5) { p[i] = g * .6; p[i + 1] = Math.min(255, r * .45 + g * .5); p[i + 2] = r; }
+  }
+  x.putImageData(d, 0, 0);
+  const t = map.clone(); t.source = new THREE.Source(c); t.needsUpdate = true; return t;
+}
+
+function makeBot(char, parent, paint) {
+  const root = grp(parent), flip = grp(root), inner = grp(flip);
+  const model = SkeletonUtils.clone(char.gltf.scene);
   inner.add(model);
   model.scale.setScalar(BOT_S); model.position.y = SOLE * BOT_S;
   model.traverse(o => {
     if (!o.isMesh) return;
-    o.castShadow = true; o.receiveShadow = true;
-    if (paint && o.material.name === 'HexaRed') { o.material = o.material.clone(); o.material.color.set(paint); }
+    o.castShadow = true; o.receiveShadow = true; o.frustumCulled = false;
+    if (!paint) return;
+    if (o.material.name === 'HexaRed') { o.material = o.material.clone(); o.material.color.set(paint); }
+    if (o.material.name === 'ChibiSkin') { o.material = o.material.clone(); o.material.map = blueSkin(o.material.map); }
   });
   const j = {};
   ['hips', 'torso', 'head', 'eyes', 'armL', 'armR', 'forearmL', 'forearmR', 'handL', 'handR', 'thighL', 'thighR', 'shinL', 'shinR', 'footL', 'footR']
     .forEach(n => j[n] = model.getObjectByName(n));
   const hipY = j.hips.position.y;
-  return { root, flip, inner, j, hipY, pose: {} };
+  return { char, root, flip, inner, j, hipY, pose: {} };
 }
-const bot = makeBot(gltf.scene);
-const bot2 = makeBot(gltf.scene.clone(true), '#1463ff');
+const squads = {};
+CHARS.forEach(c => {
+  const p1 = makeBot(c, scene), p2 = makeBot(c, scene, '#1463ff');
+  p1.root.visible = p2.root.visible = false;
+  squads[c.id] = [p1, p2];
+});
+const params = new URLSearchParams(location.search);
+let saved = null; try { saved = localStorage.getItem('hexaChar'); } catch (e) {}
+let charId = squads[params.get('char')] ? params.get('char') : squads[saved] ? saved : CHARS[0].id;
+let [bot, bot2] = squads[charId];
+bot.root.visible = true;
+function useChar(id) {
+  const old = squads[charId], next = squads[id];
+  old.forEach(b => b.root.visible = false);
+  next[0].root.position.copy(old[0].root.position);
+  charId = id; [bot, bot2] = next; bot.root.visible = true;
+  try { localStorage.setItem('hexaChar', id); } catch (e) {}
+}
 
 /* ---------- pose: setiap sendi [rx, ry, rz]; dicampur halus antar pose ---------- */
 const JOINTS = ['hips', 'torso', 'head', 'armL', 'armR', 'forearmL', 'forearmR', 'thighL', 'thighR', 'shinL', 'shinR', 'footL', 'footR', 'handL', 'handR'];
@@ -528,6 +566,15 @@ const GESTURE = {
     p.lift = j * .55; p.thighL = [-j * .5, 0, .08]; p.thighR = [-j * .2, 0, -.08]; p.shinL = [j * 1.1, 0, 0]; p.shinR = [j * .5, 0, 0]; },
   present: (p, t) => { p.armL = [0, -.6, -.35]; p.forearmL = [0, -.7, .3]; p.armR = [0, .6, .35]; p.forearmR = [0, .7, -.3]; p.head = [0, Math.sin(t) * .3, 0]; },
 };
+/* lengan chibi pendek: diayun agak ke depan agar tidak tertutup kepala */
+const CHAR_GESTURE = {
+  chibi: {
+    wave: (p, t) => { p.armR = [0, .65, -.3]; p.forearmR = [0, .2, -.9 + Math.sin(t * 9) * .45]; p.head = [0, .1, .1]; },
+    cheer: (p, t) => { GESTURE.cheer(p, t); p.armL = [0, -.75, .55]; p.armR = [0, .75, -.55]; p.forearmL = [0, -.2, .5]; p.forearmR = [0, .2, -.5]; },
+    think: (p, t) => { p.armR = [0, 1.15, .1]; p.forearmR = [0, .5, -.8]; p.head = [.05, -.2, -.12 + Math.sin(t) * .04]; },
+  },
+};
+const gesture = (b, name, p, t) => ((CHAR_GESTURE[b.char.id] || {})[name] || GESTURE[name])(p, t);
 const ZONE_GESTURE = { intro: 'wave', boot: 'think', school: 'cheer', gameover: 'sad', octa: 'point', boscod: 'wave', studio: 'present', grind: 'think', products: 'cheer', street: 'present', arsenal: 'point', map: 'wave', p2: 'cheer' };
 
 function walkPose(p, ph, run) {
@@ -572,6 +619,50 @@ let toastTimer;
 function toast(text) { const t = $('#toast'); t.textContent = text; t.classList.add('on'); clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('on'), 1700); }
 
 /* =========================================================
+   PILIH KARAKTER
+   ========================================================= */
+let selecting = false, pick = charId;
+const PW = 340, PH = 420;
+const pr = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+pr.setSize(PW, PH, false); pr.toneMapping = THREE.NeutralToneMapping;
+const previews = CHARS.map(c => {
+  const sc = new THREE.Scene();
+  sc.environment = new THREE.PMREMGenerator(pr).fromScene(new RoomEnvironment(), .04).texture; sc.environmentIntensity = .6;
+  const key = new THREE.DirectionalLight('#fff3df', 2); key.position.set(3, 6, 6);
+  sc.add(new THREE.HemisphereLight('#ffffff', '#5a5070', 1.1), key);
+  const cam = new THREE.PerspectiveCamera(30, PW / PH, .1, 50); cam.position.set(0, 2.1, 8.6); cam.lookAt(0, 1.85, 0);
+  const b = makeBot(c, sc);
+  const el = document.createElement('button'); el.type = 'button'; el.className = 'card';
+  el.innerHTML = `<canvas width="${PW}" height="${PH}"></canvas><b>${c.name}</b><span>${c.desc}</span>`;
+  el.onclick = () => { setPick(c.id); sfx('coin'); };
+  el.ondblclick = () => closeSelect();
+  $('#cards').appendChild(el);
+  return { c, sc, cam, b, el, ctx: el.querySelector('canvas').getContext('2d') };
+});
+function setPick(id) { pick = id; previews.forEach(p => p.el.setAttribute('aria-pressed', p.c.id === id)); }
+function openSelect() {
+  stopAuto(); drag = null; vel = 0; selecting = true; setPick(charId); $('#select').classList.add('on');
+  setTimeout(() => previews.find(p => p.c.id === pick).el.focus(), 60);
+}
+function closeSelect() {
+  if (!selecting) return;
+  selecting = false; useChar(pick); $('#select').classList.remove('on'); document.activeElement.blur(); sfx('start');
+}
+$('#play').onclick = closeSelect;
+$('#char').onclick = openSelect;
+function drawPreviews(t, dt) {
+  for (const p of previews) {
+    const on = p.c.id === pick, pose = rest(t);
+    gesture(p.b, on ? 'wave' : 'present', pose, t);
+    applyPose(p.b, pose, damp(10, dt));
+    p.b.flip.rotation.y = on ? Math.sin(t * .8) * .45 : .25;
+    p.b.j.eyes.scale.y = (t % 3.7) < .14 ? .12 : 1;
+    pr.render(p.sc, p.cam);
+    p.ctx.clearRect(0, 0, PW, PH); p.ctx.drawImage(pr.domElement, 0, 0, PW, PH);
+  }
+}
+
+/* =========================================================
    SUARA (chiptune sintetis, tanpa file)
    ========================================================= */
 let AC = null, soundOn = false, musicTimer = null, step = 0, nextT = 0, zi = 0;
@@ -609,7 +700,7 @@ $('#snd').onclick = toggleSound;
    ========================================================= */
 let target = 0, cur = 0, camX = 0, started = false, continued = false, goOn = false, goT = 0, autoOn = false, autoWait = 0;
 function startInput() { if (!started) { started = true; $('#hint').style.opacity = 0; } }
-function push(d) { if (goOn) return; target = clamp(target + d, 0, END); startInput(); }
+function push(d) { if (goOn || selecting) return; target = clamp(target + d, 0, END); startInput(); }
 function setAuto(on) {
   autoOn = on; const b = $('#auto'); b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); b.textContent = on ? '❚❚ AUTO' : '▶ AUTO';
   if (on) { if (target >= END - 1) { target = cur = 0; } Z.forEach(z => z.seen = target > z.cx + .5); autoWait = 0; startInput(); }
@@ -618,7 +709,7 @@ function stopAuto() { if (autoOn) setAuto(false); }
 $('#auto').onclick = () => setAuto(!autoOn);
 
 addEventListener('wheel', e => {
-  if (e.ctrlKey) return;
+  if (e.ctrlKey || selecting) return;
   const p = e.target.closest?.('.panel');            // panel yang panjang tetap bisa digulir
   if (p && p.scrollHeight > p.clientHeight + 2) return;
   e.preventDefault(); stopAuto();
@@ -653,6 +744,14 @@ addEventListener('keydown', e => {
   if (e.ctrlKey || e.metaKey || e.altKey) return;
   const k = e.key;
   if (k === 'm' || k === 'M') return toggleSound();
+  if (selecting) {
+    if (k === 'ArrowLeft' || k === 'ArrowRight') {
+      e.preventDefault();
+      const n = (CHARS.findIndex(c => c.id === pick) + (k === 'ArrowRight' ? 1 : CHARS.length - 1)) % CHARS.length;
+      setPick(CHARS[n].id); previews[n].el.focus();
+    }
+    return;                                   // Enter/Spasi ditangani tombol yang sedang fokus
+  }
   if (k === 'a' || k === 'A') return setAuto(!autoOn);
   if (goOn && k === 'Enter') return doContinue();
   if (e.target.closest?.('a,button') && (k === ' ' || k === 'Enter')) return;
@@ -678,7 +777,7 @@ function updateBug(t) {
   const firing = bug.alive && zapUntil > t;
   lasers.forEach((l, i) => {
     l.visible = firing; if (!firing) return;
-    bot.j.eyes.localToWorld(va.set(i ? .3 : -.3, 0, .05));
+    bot.j.eyes.localToWorld(va.set(bot.char.eyeDX * (i ? 1 : -1), 0, .05));
     bug.g.getWorldPosition(vb); vb.y += .7; vb.x -= .6;
     vd.subVectors(vb, va); const len = vd.length();
     l.position.copy(va).addScaledVector(vd, .5); l.quaternion.setFromUnitVectors(Y, vd.normalize()); l.scale.set(1 + Math.random(), len, 1 + Math.random());
@@ -769,7 +868,7 @@ function frame(now) {
   if (moving) walkPose(pose, phase, run);
   else {
     const g = t < cheerUntil ? 'cheer' : ZONE_GESTURE[Z[zi].id];
-    GESTURE[g](pose, t);
+    gesture(bot, g, pose, t);
   }
   if (ride > .35) {                 // duduk di roket sambil memegang tiang bendera
     Object.assign(pose, { thighL: [-1.45, 0, .5], thighR: [-1.45, 0, -.5], shinL: [1.3, 0, 0], shinR: [1.3, 0, 0], footL: [.1, 0, 0], footR: [.1, 0, 0],
@@ -789,12 +888,12 @@ function frame(now) {
   rocket.rotation.z = lerp(0, .12, ride);
   smoke.forEach((s, i) => { const p = (t * 1.1 + i / smoke.length) % 1; s.position.set(-2.8 - p * 3.6, Math.sin(i * 7.3) * p * .9 - p * .7 * ride, Math.cos(i * 4.1) * p * .8); s.scale.setScalar((.35 + p) * (1 - p * p) * (.4 + ride)); });
   const seat = BOT_S * (bot.hipY) - .35;
-  bot.root.position.set(cur, lerp(0, ry + 1.15 - seat, ride), 0);
+  bot.root.position.set(cur, lerp(0, ry + 1.15 + bot.char.seatUp - seat, ride), 0);
 
   /* player 2 */
   bot2.root.visible = near > .05;
   bot2.root.position.set(END + 5 + (1 - near) * 8, 0, -1.2);
-  const p2 = rest(t + 1.3); if (near < .98) walkPose(p2, near * 40, 0); else GESTURE.wave(p2, t + .6);
+  const p2 = rest(t + 1.3); if (near < .98) walkPose(p2, near * 40, 0); else gesture(bot2, 'wave', p2, t + .6);
   applyPose(bot2, p2, damp(12, dt)); bot2.flip.rotation.y = near < .98 ? -1.2 : -.35;
 
   /* interaksi dunia */
@@ -826,11 +925,13 @@ function frame(now) {
   const fin = cur > END - 1.5; if (fin !== finOn) { finOn = fin; $('#fin').classList.toggle('on', fin); if (fin) sfx('start'); }
 
   renderer.render(scene, camera);
+  if (selecting) drawPreviews(t, dt);
 }
 renderer.setAnimationLoop(frame);
 $('#loader').classList.add('done');
 
 // untuk pengujian: ?at=<idZona> langsung lompat ke zona itu
-const at = zone(new URLSearchParams(location.search).get('at'));
-if (at) { continued = true; started = true; $('#hint').style.opacity = 0; target = cur = camX = at.cx; }
+const at = zone(params.get('at'));
+if (at) { continued = true; started = true; $('#hint').style.opacity = 0; target = cur = camX = at.cx; if (at.id === 'p2') ride = 1; }
+else openSelect();
 })();
